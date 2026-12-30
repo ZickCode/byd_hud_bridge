@@ -1,0 +1,42 @@
+# Build output
+build/
+app/build/
+esp32-simulator/build/
+esp32-simulator/app/build/
+out/
+
+# Gradle
+.gradle/
+esp32-simulator/.gradle/
+*.gradle.kts.swp
+
+# Local SDK/config
+local.properties
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.DS_Store
+
+# Keystore / signing
+*.jks
+*.keystore
+keystore.properties
+
+# Packaged APKs (publish via GitHub Releases instead)
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Logs / captures
+*.log
+captures/
+.hprof
+
+# Python/ESP32 local build caches
+esp32/**/build/
+esp32/**/.pio/

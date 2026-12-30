@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ESP32 模拟器</string>
+    <string name="channel_name">车机蓝牙监听</string>
+    <string name="channel_desc">模拟 ESP32 接收车机发送的车况数据</string>
+</resources>

@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">BYD HUD Bridge</string>
+    <string name="no_info">暂无信息</string>
+    <string name="channel_notification">车况蓝牙桥接服务运行中</string>
+    <string name="accessibility_desc">仅在 2606 固件重启后自动确认无线调试授权弹窗，不读取屏幕内容、不修改车辆设置</string>
+</resources>

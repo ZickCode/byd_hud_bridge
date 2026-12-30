@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Esp32Sim" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorBackground">#FF0A0F14</item>
+        <item name="android:textColorPrimary">#FFEDF3F7</item>
+        <item name="android:textColorSecondary">#FF9FB2C2</item>
+        <item name="android:colorAccent">#FFFFB53D</item>
+        <item name="android:statusBarColor">#FF0A0F14</item>
+        <item name="android:navigationBarColor">#FF0A0F14</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>
