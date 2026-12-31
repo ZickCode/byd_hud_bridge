@@ -12,8 +12,8 @@ android {
         // DiLink 7.0UI / 2606 实测为 Android 12 (API 32)，个别分支 11/14，故 minSdk 28 覆盖更广
         minSdk = 28
         targetSdk = 32
-        versionCode = 27
-        versionName = "1.9.0"
+        versionCode = 28
+        versionName = "1.9.1"
 
         // 车机为 arm64-v8a 且无 GMS；同时输出 arm64 与通用包，方便手机测试
         ndk {

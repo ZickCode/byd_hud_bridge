@@ -66,7 +66,9 @@ class BleManager(private val context: Context) : TelemetryLink {
     @Volatile var discoveryActive: Boolean = false
         private set
 
-    private val appContext: Context = context.applicationContext
+    // 延迟解析：BleManager 会在 TelemetryService 构造阶段（Service 尚未 attach）被创建，
+    // 此时直接取 context.applicationContext 会抛 NullPointerException。
+    private val appContext: Context by lazy { context.applicationContext }
 
     @Volatile private var gatt: BluetoothGatt? = null
     @Volatile private var rxChar: BluetoothGattCharacteristic? = null

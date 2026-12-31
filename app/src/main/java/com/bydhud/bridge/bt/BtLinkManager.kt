@@ -12,10 +12,12 @@ import com.bydhud.bridge.core.Prefs
  *
  * 切换协议时立即停掉旧链路并按新协议重新启动（自动重连上次设备，MAC 地址两者通用）。
  */
-class BtLinkManager(context: Context) {
-    private val appContext: Context = context.applicationContext
-    private val spp = SppManager(appContext)
-    private val ble = BleManager(appContext)
+class BtLinkManager(private val context: Context) {
+    // 注意：本类在 TelemetryService 的字段初始化阶段（Service 构造函数内）被创建，
+    // 此时系统尚未 attach Context，`context.applicationContext` 会抛 NPE。
+    // 因此这里只保存原始引用，真正取 applicationContext 延后到首次使用时。
+    private val spp = SppManager(context)
+    private val ble = BleManager(context)
 
     @Volatile private var running: Boolean = false
 
