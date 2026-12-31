@@ -45,16 +45,17 @@ import kotlinx.coroutines.channels.Channel
  * 此时 BLUETOOTH_CONNECT/SCAN 运行时权限往往还没授予，缓存下来会永久是 null，
  * 导致主界面永远“蓝牙关闭”、已配对列表为空、扫描无反应。
  */
-class SppManager(private val context: Context) {
+class SppManager(private val context: Context) : TelemetryLink {
+    override val protocolLabel: String = "经典蓝牙 SPP"
     private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
 
-    @Volatile var status: BtStatus = BtStatus.DISCONNECTED
-    @Volatile var deviceName: String = ""
-    @Volatile var mac: String = ""
-    @Volatile var framesSent: Long = 0L
-    @Volatile var writeErrors: Long = 0L
-    @Volatile var lastSendMs: Long = 0L
-    @Volatile var lastError: String = ""
+    @Volatile override var status: BtStatus = BtStatus.DISCONNECTED
+    @Volatile override var deviceName: String = ""
+    @Volatile override var mac: String = ""
+    @Volatile override var framesSent: Long = 0L
+    @Volatile override var writeErrors: Long = 0L
+    @Volatile override var lastSendMs: Long = 0L
+    @Volatile override var lastError: String = ""
         private set
     @Volatile var discoveryActive: Boolean = false
         private set
@@ -75,14 +76,13 @@ class SppManager(private val context: Context) {
         onBufferOverflow = BufferOverflow.DROP_OLDEST
     )
     private val handler = CoroutineExceptionHandler { _, t -> Logs.e("Spp", "coroutine error", t) }
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + handler)
+    /** 可重启：切换协议时 stop() 会释放，再次 start() 重新创建。 */
+    private var scope: CoroutineScope? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var writerJob: Job? = null
     private var reconnectJob: Job? = null
     /** 手动连接专用线程：RFCOMM connect() 可能阻塞 10 秒以上，不能占用调用方线程。 */
-    private val connectExecutor = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "spp-connect").apply { isDaemon = true }
-    }
+    private var connectExecutor: java.util.concurrent.ExecutorService? = null
     @Volatile private var connecting = false
     private var backoffMs = 1000L
     private var discoveryReceiver: BroadcastReceiver? = null
@@ -113,7 +113,13 @@ class SppManager(private val context: Context) {
             ?: @Suppress("DEPRECATION") BluetoothAdapter.getDefaultAdapter()
     }.onFailure { Logs.w("Spp", "getAdapter: ${it.javaClass.simpleName}: ${it.message}") }.getOrNull()
 
-    fun start() {
+    override fun start() {
+        if (scope != null) return
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + handler)
+        connectExecutor = Executors.newSingleThreadExecutor { r ->
+            Thread(r, "spp-connect").apply { isDaemon = true }
+        }
+        backoffMs = 1000L
         runCatching { registerReceiverCompat(btReceiver, IntentFilter().apply {
             addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
             addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
@@ -122,14 +128,19 @@ class SppManager(private val context: Context) {
         scheduleReconnect(1000L)
     }
 
-    fun stop() {
+    override fun stop() {
         stopDiscoveryReceiver()
         runCatching { context.unregisterReceiver(btReceiver) }
         closeSocket()
         writerJob?.cancel()
         reconnectJob?.cancel()
-        scope.cancel()
-        connectExecutor.shutdown()
+        reconnectJob = null
+        scope?.cancel()
+        scope = null
+        connectExecutor?.shutdown()
+        connectExecutor = null
+        connecting = false
+        status = BtStatus.DISCONNECTED
     }
 
     fun permissionSummary(): String {
@@ -154,7 +165,7 @@ class SppManager(private val context: Context) {
         context.checkCallingOrSelfPermission(perm) == PackageManager.PERMISSION_GRANTED
     }.getOrDefault(false)
 
-    fun hasPermissions(): Boolean {
+    override fun hasPermissions(): Boolean {
         val needed = if (Build.VERSION.SDK_INT >= 31) {
             arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
         } else {
@@ -167,35 +178,40 @@ class SppManager(private val context: Context) {
         return needed.all { checkGranted(it) }
     }
 
-    fun adapterPresent(): Boolean = adapter() != null
+    override fun adapterPresent(): Boolean = adapter() != null
 
-    fun isEnabled(): Boolean {
+    override fun isEnabled(): Boolean {
         if (!hasPermissions()) return false
         return runCatching { adapter()?.isEnabled == true }.getOrDefault(false)
     }
 
-    fun bondedDevices(): List<BluetoothDevice> {
+    override fun bondedDevices(): List<BtDeviceInfo> {
         if (!hasPermissions()) return emptyList()
         val a = adapter() ?: return emptyList()
         return runCatching { a.bondedDevices?.toList() ?: emptyList() }
             .onFailure { Logs.w("Spp", "bondedDevices: ${it.javaClass.simpleName}: ${it.message}") }
             .getOrDefault(emptyList())
+            .mapNotNull { dev ->
+                val addr = runCatching { dev.address }.getOrNull() ?: return@mapNotNull null
+                val name = runCatching { dev.name }.getOrNull()?.takeIf { it.isNotBlank() } ?: addr
+                BtDeviceInfo(name = name, address = addr, bonded = true)
+            }
     }
 
     /**
      * 开始扫描经典蓝牙设备。返回空串表示已启动，否则返回失败原因（用于界面提示）。
      * onState 会在“正在扫描 / 扫描结束 / 超时”时回调。
      */
-    fun startDiscovery(onFound: (BluetoothDevice) -> Unit, onState: ((String) -> Unit)? = null): String {
+    override fun startScan(onFound: (BtDeviceInfo) -> Unit, onState: (String) -> Unit): String {
         if (!hasPermissions()) {
             lastError = "缺少蓝牙权限（附近设备），请先点「授予蓝牙权限」"
-            onState?.invoke(lastError)
+            onState(lastError)
             return lastError
         }
         val a = adapter()
         if (a == null) {
             lastError = "蓝牙适配器不可用（系统蓝牙服务未就绪）"
-            onState?.invoke(lastError)
+            onState(lastError)
             return lastError
         }
         stopDiscoveryReceiver()
@@ -215,12 +231,19 @@ class SppManager(private val context: Context) {
                         } else {
                             @Suppress("DEPRECATION") intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
                         }
-                        if (dev != null) onFound(dev)
+                        if (dev != null) {
+                            val addr = runCatching { dev.address }.getOrNull()
+                            if (!addr.isNullOrBlank()) {
+                                val name = runCatching { dev.name }.getOrNull()?.takeIf { it.isNotBlank() } ?: addr
+                                val rssi = intent.getShortExtra(BluetoothDevice.EXTRA_RSSI, Short.MIN_VALUE)
+                                onFound(BtDeviceInfo(name = name, address = addr, rssi = if (rssi == Short.MIN_VALUE) null else rssi.toInt()))
+                            }
+                        }
                     }
-                    BluetoothAdapter.ACTION_DISCOVERY_STARTED -> onState?.invoke("正在扫描…")
+                    BluetoothAdapter.ACTION_DISCOVERY_STARTED -> onState("正在扫描…")
                     BluetoothAdapter.ACTION_DISCOVERY_FINISHED -> {
                         stopDiscoveryReceiver()
-                        onState?.invoke("扫描结束")
+                        onState("扫描结束")
                     }
                 }
             }
@@ -233,17 +256,17 @@ class SppManager(private val context: Context) {
             if (!started) {
                 stopDiscoveryReceiver()
                 lastError = "系统拒绝启动扫描（请确认系统蓝牙已开启）"
-                onState?.invoke(lastError)
+                onState(lastError)
                 lastError
             } else {
                 lastError = ""
                 Logs.i("Spp", "discovery started")
-                onState?.invoke("正在扫描…")
+                onState("正在扫描…")
                 val timeout = Runnable {
                     if (discoveryActive) {
                         runCatching { adapter()?.cancelDiscovery() }
                         stopDiscoveryReceiver()
-                        onState?.invoke("扫描结束（超时）")
+                        onState("扫描结束（超时）")
                     }
                 }
                 discoveryTimeout = timeout
@@ -254,15 +277,20 @@ class SppManager(private val context: Context) {
             stopDiscoveryReceiver()
             lastError = "扫描被拒绝（权限不足）：${e.message}"
             Logs.w("Spp", lastError)
-            onState?.invoke(lastError)
+            onState(lastError)
             lastError
         } catch (e: Exception) {
             stopDiscoveryReceiver()
             lastError = "扫描失败：${e.javaClass.simpleName}: ${e.message}"
             Logs.w("Spp", lastError)
-            onState?.invoke(lastError)
+            onState(lastError)
             lastError
         }
+    }
+
+    override fun stopScan() {
+        runCatching { adapter()?.cancelDiscovery() }
+        stopDiscoveryReceiver()
     }
 
     private fun stopDiscoveryReceiver() {
@@ -335,14 +363,38 @@ class SppManager(private val context: Context) {
             onResult?.invoke(false)
             return
         }
-        if (connecting) return
-        connectExecutor.execute {
+        if (connecting) {
+            onResult?.invoke(false)
+            return
+        }
+        val exec = connectExecutor
+        if (exec == null) {
+            lastError = "蓝牙链路尚未启动"
+            onResult?.invoke(false)
+            return
+        }
+        exec.execute {
             val ok = connect(device)
             if (ok) {
                 App.prefs.autoReconnect = true
             }
             mainHandler.post { onResult?.invoke(ok) }
         }
+    }
+
+    override fun connectAddress(address: String, onResult: ((Boolean) -> Unit)?) {
+        if (address.isBlank()) {
+            lastError = "无效的设备地址"
+            onResult?.invoke(false)
+            return
+        }
+        val dev = runCatching { adapter()?.getRemoteDevice(address) }.getOrNull()
+        if (dev == null) {
+            lastError = "无法获取蓝牙设备 $address"
+            onResult?.invoke(false)
+            return
+        }
+        connectAsync(dev, onResult)
     }
 
     fun connectLast(): Boolean {
@@ -352,19 +404,19 @@ class SppManager(private val context: Context) {
         return connect(dev)
     }
 
-    fun disconnect() {
+    override fun disconnect() {
         App.prefs.autoReconnect = false
         closeSocket()
         status = BtStatus.DISCONNECTED
     }
 
-    fun reconnectNow() {
+    override fun reconnectNow() {
         backoffMs = 1000L
         scheduleReconnect(200L)
     }
 
     /** 非阻塞入队：满队列时丢弃最旧帧，不阻塞采样线程。 */
-    fun send(data: VehicleData, adbRecovering: Boolean = false): Boolean {
+    override fun send(data: VehicleData, adbRecovering: Boolean): Boolean {
         if (status != BtStatus.CONNECTED || output == null) return false
         // DROP_OLDEST 由 Channel 保证原子性；旧实现 offer 失败后 poll+offer 非原子
         queue.trySend(FrameCodec.encode(data, adbRecovering))
@@ -373,7 +425,8 @@ class SppManager(private val context: Context) {
 
     private fun startWriter() {
         writerJob?.cancel()
-        writerJob = scope.launch {
+        val sc = scope ?: return
+        writerJob = sc.launch {
             // for-in 在挂起点可被 cancel() 正常唤醒，不会留下阻塞线程；
             // 旧实现的 while(isActive){ queue.take() } 中 isActive 检查在 take() 之前，
             // 被取消的旧 writer 被唤醒后还会多写一帧，造成帧乱序。
@@ -402,8 +455,9 @@ class SppManager(private val context: Context) {
     }
 
     private fun scheduleReconnect(delayMs: Long) {
+        val sc = scope ?: return
         if (reconnectJob?.isActive == true) return
-        reconnectJob = scope.launch {
+        reconnectJob = sc.launch {
             delay(delayMs)
             while (isActive) {
                 // 不依赖 isEnabled() 作为硬门槛：个别车机固件对后台应用的 isEnabled 返回不可靠，
@@ -448,7 +502,7 @@ class SppManager(private val context: Context) {
     }
 
     /** 一行式蓝牙诊断，供诊断页和设备管理页显示。 */
-    fun diagnostic(): String {
+    override fun diagnostic(): String {
         val a = adapter()
         val enabled = runCatching { a?.isEnabled }.getOrNull()
         val bonded = bondedDevices().size
@@ -458,7 +512,7 @@ class SppManager(private val context: Context) {
             "socket=$cr 状态=${status.label} 错误=${lastError.ifBlank { "--" }}"
     }
 
-    fun statusSummary(): String {
+    override fun statusSummary(): String {
         val age = if (lastSendMs > 0) (SystemClock.elapsedRealtime() - lastSendMs) else -1
         return "帧=$framesSent 失败=$writeErrors 最后发送=${if (age < 0) "--" else "${age}ms前"}"
     }

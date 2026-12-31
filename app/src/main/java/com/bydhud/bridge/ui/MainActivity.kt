@@ -154,7 +154,7 @@ class MainActivity : Activity() {
 
         Ui.addSpaced(band, Ui.pillButton(ctx, "设置") { SettingsDialog(ctx).show() }, 6f)
         Ui.addSpaced(band, Ui.pillButton(ctx, "设备") {
-            TelemetryService.instance?.spp?.let { BtDeviceDialog(ctx, it).show() }
+            TelemetryService.instance?.btLink?.let { BtDeviceDialog(ctx, it).show() }
         }, 6f)
         Ui.addSpaced(band, Ui.pillButton(ctx, "诊断") { DiagnosticsDialog(ctx).show() }, 6f)
         Ui.addSpaced(band, Ui.pillButton(ctx, "主题 · ${ThemeManager.label}") {
@@ -533,6 +533,6 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        TelemetryService.instance?.spp?.reconnectNow()
+        TelemetryService.instance?.btLink?.reconnectNow()
     }
 }

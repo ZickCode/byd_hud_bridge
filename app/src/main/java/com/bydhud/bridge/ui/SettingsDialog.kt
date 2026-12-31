@@ -8,12 +8,15 @@ import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.CheckBox
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.TextView
 import com.bydhud.bridge.App
 import com.bydhud.bridge.core.Logs
 import com.bydhud.bridge.core.MetricDef
 import com.bydhud.bridge.core.MetricLibrary
+import com.bydhud.bridge.core.Prefs
 import com.bydhud.bridge.core.RuntimeState
 import com.bydhud.bridge.core.ThemeManager
 import com.bydhud.bridge.service.TelemetryService
@@ -36,6 +39,45 @@ class SettingsDialog(private val context: Context) {
             orientation = LinearLayout.VERTICAL
             setPadding(Ui.dp(context, 16f), Ui.dp(context, 10f), Ui.dp(context, 16f), Ui.dp(context, 10f))
         }
+
+        // ── 蓝牙协议切换（默认 BLE）──
+        root.addView(Ui.text(context, "蓝牙协议", 14f, Ui.ACCENT, true).apply {
+            setPadding(0, Ui.dp(context, 2f), 0, Ui.dp(context, 2f))
+        })
+        val link = TelemetryService.instance?.btLink
+        val protoNow = link?.protocol ?: App.prefs.btProtocol
+        val group = RadioGroup(context).apply { orientation = RadioGroup.HORIZONTAL }
+        val rbBle = RadioButton(context).apply {
+            id = android.view.View.generateViewId()
+            text = "BLE（默认）"
+            setTextColor(Ui.TEXT)
+            textSize = 13f
+            isChecked = protoNow != Prefs.BT_SPP
+        }
+        val rbSpp = RadioButton(context).apply {
+            id = android.view.View.generateViewId()
+            text = "经典蓝牙 SPP"
+            setTextColor(Ui.TEXT)
+            textSize = 13f
+            isChecked = protoNow == Prefs.BT_SPP
+        }
+        group.addView(rbBle)
+        group.addView(rbSpp)
+        root.addView(group)
+        val protoStatus = Ui.text(context, protocolHint(protoNow), 11f, Ui.MUTED)
+        root.addView(protoStatus)
+        group.setOnCheckedChangeListener { _, checkedId ->
+            val next = if (checkedId == rbSpp.id) Prefs.BT_SPP else Prefs.BT_BLE
+            val svcLink = TelemetryService.instance?.btLink
+            if (svcLink != null) svcLink.setProtocol(next) else App.prefs.btProtocol = next
+            protoStatus.text = protocolHint(next)
+            Logs.i("Settings", "bt protocol -> $next")
+        }
+        root.addView(Ui.hairline(context).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, 1f)
+            ).apply { setMargins(0, Ui.dp(context, 8f), 0, Ui.dp(context, 2f)) }
+        })
 
         headerView = Ui.text(context, "正在识别可读取字段...", 12f, Ui.MUTED)
         root.addView(headerView)
@@ -61,12 +103,23 @@ class SettingsDialog(private val context: Context) {
 
         dialog = Ui.showDialog(
             AlertDialog.Builder(context, ThemeManager.dialogTheme())
-                .setTitle("设置 · 首页显示数据")
+                .setTitle("设置")
                 .setView(ScrollView(context).apply { addView(root) })
                 .setPositiveButton("关闭", null)
         )
         dialog?.setOnDismissListener { executor.shutdown() }
         refresh(force = false)
+    }
+
+    private fun protocolHint(proto: String): String {
+        val cur = if (proto == Prefs.BT_SPP) "经典蓝牙 SPP" else "BLE（低功耗蓝牙）"
+        val peer = if (proto == Prefs.BT_SPP) {
+            "ESP32 需运行经典蓝牙 SPP 固件（设备名 BYD-HUD-SPP）。"
+        } else {
+            "ESP32 需运行 BLE 固件（设备名 ${com.bydhud.bridge.bt.BleManager.DEVICE_NAME}，" +
+                "服务 6E400001-…，写特征 6E400002-…）。"
+        }
+        return "当前：$cur · 切换后立即按新协议重连上次设备，无需重装 App。$peer"
     }
 
     private fun buildRow(def: MetricDef): LinearLayout {

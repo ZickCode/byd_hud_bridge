@@ -58,4 +58,17 @@ class Prefs(context: Context) {
     var homeMetrics: String
         get() = sp.getString("home_metrics", "") ?: ""
         set(v) = sp.edit().putString("home_metrics", v).apply()
+
+    /**
+     * 蓝牙传输协议：默认 BLE（低功耗蓝牙 GATT），可切换为经典蓝牙 SPP。
+     * 只存这两个值，读到其它脏值一律回落到 BLE。
+     */
+    var btProtocol: String
+        get() = if (sp.getString("bt_protocol", BT_BLE) == BT_SPP) BT_SPP else BT_BLE
+        set(v) = sp.edit().putString("bt_protocol", if (v == BT_SPP) BT_SPP else BT_BLE).apply()
+
+    companion object {
+        const val BT_BLE = "ble"
+        const val BT_SPP = "spp"
+    }
 }

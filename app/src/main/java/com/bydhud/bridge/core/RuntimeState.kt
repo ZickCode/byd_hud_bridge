@@ -32,6 +32,7 @@ data class AppState(
     val bt: BtStatus = BtStatus.DISCONNECTED,
     val btDeviceName: String = "",
     val btMac: String = "",
+    val btProtocol: String = "ble",
     val testChannel: Boolean = false,
     val sendHz: Int = 50,
     val actualHz: Float = 0f,

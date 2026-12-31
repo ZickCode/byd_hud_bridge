@@ -33,6 +33,10 @@
     <uses-feature
         android:name="android.hardware.bluetooth"
         android:required="true" />
+    <!-- BLE 作为默认传输协议，但车机若缺少 BLE 可回落到经典蓝牙 SPP，故不强制要求 -->
+    <uses-feature
+        android:name="android.hardware.bluetooth_le"
+        android:required="false" />
 
     <application
         android:name=".App"

@@ -106,7 +106,7 @@ class TestChannelActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(0, 1).apply { weight = 1f }
         })
         Ui.addSpaced(top, Ui.button(ctx, "设备管理") {
-            TelemetryService.instance?.spp?.let { BtDeviceDialog(ctx, it).show() }
+            TelemetryService.instance?.btLink?.let { BtDeviceDialog(ctx, it).show() }
         }, 6f)
         Ui.addSpaced(top, Ui.button(ctx, "诊断") { DiagnosticsDialog(ctx).show() }, 6f)
         Ui.addSpaced(top, Ui.button(ctx, "${ThemeManager.label}模式") {

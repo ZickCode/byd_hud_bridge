@@ -43,7 +43,7 @@ class DiagnosticsDialog(private val context: Context) {
         root.addView(Ui.text(context, "Build: ${Build.DISPLAY}", 12f, Ui.MUTED))
         root.addView(Ui.text(context, "Fingerprint: ${Build.FINGERPRINT}", 11f, Ui.MUTED))
         root.addView(Ui.text(context, "ADB: ${AdbRecovery.statusText()} · ${svc?.adbClient?.host ?: App.prefs.adbHost}:${svc?.adbClient?.port ?: App.prefs.adbPort}", 12f, Ui.MUTED))
-        root.addView(Ui.text(context, "蓝牙: ${svc?.spp?.diagnostic() ?: "服务未就绪"}", 11f, Ui.MUTED))
+        root.addView(Ui.text(context, "蓝牙: ${svc?.btLink?.diagnostic() ?: "服务未就绪"}", 11f, Ui.MUTED))
         root.addView(Ui.text(context, "ADB 公钥指纹(MD5): ${runCatching { svc?.adbClient?.keyFingerprint() }.getOrNull().orEmpty().ifBlank { "-" }}", 11f, Ui.MUTED))
 
         val statusView = Ui.text(context, "", 13f, Ui.MUTED)

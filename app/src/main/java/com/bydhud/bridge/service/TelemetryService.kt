@@ -24,7 +24,7 @@ import com.bydhud.bridge.core.BtStatus
 import com.bydhud.bridge.core.Logs
 import com.bydhud.bridge.core.MetricLibrary
 import com.bydhud.bridge.core.RuntimeState
-import com.bydhud.bridge.bt.SppManager
+import com.bydhud.bridge.bt.BtLinkManager
 import com.bydhud.bridge.testchannel.TestSource
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -45,7 +45,7 @@ class TelemetryService : Service() {
     val fidCatalog = FidCatalog(helperClient)
     val carSource = CarVehicleSource(adbClient, helperBootstrap, helperClient, fidCatalog)
     val testSource = TestSource()
-    val spp = SppManager(this)
+    val btLink = BtLinkManager(this)
 
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, t ->
@@ -68,7 +68,7 @@ class TelemetryService : Service() {
                 @Suppress("DEPRECATION") registerReceiver(binderReceiver, filter)
             }
         }.onFailure { Logs.w("Telemetry", "register HelperBinderReceiver: ${it.message}") }
-        spp.start()
+        btLink.start()
         startForegroundSafe()
         startLoop()
         startMetricLoop()
@@ -87,7 +87,7 @@ class TelemetryService : Service() {
         // 依赖 START_STICKY 由系统重启；没有 alarm/BootReceiver 兜底（旧注释是误导）
         Logs.w("Telemetry", "service destroyed; relying on START_STICKY restart")
         loopJob?.cancel()
-        spp.stop()
+        btLink.stop()
         runCatching { unregisterReceiver(binderReceiver) }
         scope.cancel()
         super.onDestroy()
@@ -144,15 +144,15 @@ class TelemetryService : Service() {
                 val adbStatus = if (isTest) com.bydhud.bridge.core.AdbStatus.OK else carSource.status
                 val adbDetail = if (isTest) "手机测试通道（不依赖 ADB）" else carSource.detail
                 val btStatus = when {
-                    !spp.hasPermissions() -> BtStatus.NO_PERMISSION
-                    spp.status == BtStatus.CONNECTED || spp.status == BtStatus.CONNECTING -> spp.status
-                    !spp.isEnabled() -> BtStatus.OFF
-                    else -> spp.status
+                    !btLink.hasPermissions() -> BtStatus.NO_PERMISSION
+                    btLink.status == BtStatus.CONNECTED || btLink.status == BtStatus.CONNECTING -> btLink.status
+                    !btLink.isEnabled() -> BtStatus.OFF
+                    else -> btLink.status
                 }
 
                 // ADB 掉线时只发 valid=0 空帧，绝不把上一次车速/挡位继续送给 HUD
                 val recovering = !isTest && carSource.recovering
-                spp.send(data, recovering)
+                btLink.send(data, recovering)
 
                 // 界面不可见时不构造 AppState、不发射 StateFlow：这是后台最大的一笔无谓开销
                 if (RuntimeState.uiVisible) {
@@ -162,10 +162,11 @@ class TelemetryService : Service() {
                             adb = adbStatus,
                             adbDetail = adbDetail,
                             bt = btStatus,
-                            btDeviceName = spp.deviceName,
-                            btMac = spp.mac,
+                            btDeviceName = btLink.deviceName,
+                            btMac = btLink.mac,
                             testChannel = isTest,
-                            sendHz = hz
+                            sendHz = hz,
+                            btProtocol = btLink.protocol
                         )
                     }
                 }
@@ -175,7 +176,7 @@ class TelemetryService : Service() {
                 // 只有真正需要转发时才跑用户设定的频率。
                 val periodMs = when {
                     isTest -> 1000L / hz.coerceIn(1, 100)
-                    spp.status != BtStatus.CONNECTED ->
+                    btLink.status != BtStatus.CONNECTED ->
                         if (carSource.status == AdbStatus.OK) 1000L else 5000L
                     carSource.status != AdbStatus.OK -> 500L
                     else -> 1000L / hz.coerceIn(1, 100)
@@ -188,18 +189,18 @@ class TelemetryService : Service() {
                     // 设置页改频率后 1 秒内生效
                     hzCache = App.prefs.sendHz
                     if (RuntimeState.uiVisible) {
-                        val actual = (spp.framesSent - framesAtLastStat) * 1000f / (now - statMs)
+                        val actual = (btLink.framesSent - framesAtLastStat) * 1000f / (now - statMs)
                         val map = fidCatalog.mappingsOrEmpty()
                         RuntimeState.update { s ->
                             s.copy(
                                 actualHz = actual,
-                                framesSent = spp.framesSent,
-                                writeErrors = spp.writeErrors,
+                                framesSent = btLink.framesSent,
+                                writeErrors = btLink.writeErrors,
                                 fidSummary = if (map.size == 4) "FID 已就绪 (4/4)" else "FID 命中 ${map.size}/4"
                             )
                         }
                     }
-                    framesAtLastStat = spp.framesSent
+                    framesAtLastStat = btLink.framesSent
                     statMs = now
                 }
             }
